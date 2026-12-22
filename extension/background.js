@@ -49,6 +49,7 @@ async function handle(port, { url, variants, seconds, basename, format }) {
   let settings = format === "mp4" ? null : await loadSettings();
   if (variants) {
     if (settings) {
+      if (!(seconds > 0)) throw new Error("couldn't tell how long this video is; play it first, or use MP4");
       checkGifLength(seconds);
       settings = videoGifSettings(variants, seconds, settings);
     }

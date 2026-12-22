@@ -4,6 +4,8 @@
   // the <video> for another post or drops the bar while re-rendering.
   const bars = new WeakMap();
   const owners = new WeakMap();
+  // How often a custom thumbnail's video has been looked for (see retryLater).
+  const retries = new WeakMap();
   const SRC_RE = /video\.twimg\.com\/tweet_video\/([\w-]+)\.mp4/;
   const POSTER_RE = /pbs\.twimg\.com\/tweet_video_thumb\/([\w-]+)\./;
   const VIDEO_POSTER_RE = /pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/(\d+)\//;
@@ -38,7 +40,8 @@
         (obj) => obj.video_info && String(obj.media_url_https).match(IMAGE_POSTER_RE)?.[1] === image,
       );
       if (!media) return null;
-      return variantUrls(media.video_info).map((url) => url.match(VIDEO_ID_RE)?.[1]).find(Boolean) || null;
+      const ids = variantList(media.video_info).map((v) => v.url.match(VIDEO_ID_RE)?.[1]);
+      return ids.find(Boolean) || String(media.id_str).match(/^\d+$/)?.[0] || null;
     } catch (err) {
       // Don't let one odd player keep the other videos from getting buttons.
       console.error("[X Giffer]", err);
@@ -47,15 +50,21 @@
   }
 
   // Copy the array first: the page's own map() can't call our function.
-  function variantUrls(info) {
-    return Array.isArray(info.variants) ? Array.from(info.variants).map((v) => String(v?.url)) : [];
+  // Some X players name the fields src and type instead of url and content_type.
+  function variantList(info) {
+    if (!Array.isArray(info.variants)) return [];
+    return Array.from(info.variants).map((v) => ({
+      url: String(v?.url ?? v?.src),
+      type: String(v?.content_type ?? v?.type),
+      bitrate: Number(v?.bitrate) || 0,
+    }));
   }
 
   // Look for an object that matches() in a props object.
   function findInProps(props, matches) {
     const seen = new Set();
     let level = [props];
-    for (let depth = 0; depth < 6 && level.length; depth++) {
+    for (let depth = 0; depth < 8 && level.length; depth++) {
       const next = [];
       for (const obj of level) {
         if (seen.has(obj)) continue;
@@ -101,32 +110,49 @@
     return null;
   }
 
-  // A video's MP4 variants and length.
+  // A video's MP4 variants and length (0 if unknown).
   function videoInfo(video, mediaId) {
-    const info = findPlayerData(video, (obj) => variantUrls(obj).some((url) => url.includes(`/${mediaId}/`)));
-    if (!info) return null;
+    const matches = (obj) => {
+      const variants = variantList(obj.video_info || obj);
+      if (variants.some((v) => v.url.includes(`/${mediaId}/`))) return true;
+      // The MP4s can be stored under another ID than the poster's.
+      return variants.length > 0 && (obj.id_str === mediaId || String(obj.media_url_https).includes(`/${mediaId}/`));
+    };
+    // X splits its data into fragments, so prefer a copy that has the length.
+    const found =
+      findPlayerData(video, (obj) => (obj.video_info || obj).duration_millis > 0 && matches(obj)) ||
+      findPlayerData(video, matches);
+    if (!found) return null;
+    const info = found.video_info || found;
     return {
-      variants: Array.from(info.variants)
-        .filter((v) => v.content_type === "video/mp4")
-        .map((v) => ({ url: String(v.url), bitrate: Number(v.bitrate) || 0 })),
-      seconds: (Number(info.duration_millis) || 0) / 1000,
+      variants: variantList(info)
+        .filter((v) => v.type === "video/mp4")
+        .map(({ url, bitrate }) => ({ url, bitrate })),
+      seconds: Number(info.duration_millis) / 1000 || (Number.isFinite(video.duration) ? video.duration : 0),
     };
   }
 
   function tweetInfo(video) {
     const parse = (path) => {
-      const m = path.match(/^\/([^/]+)\/status\/(\d+)/);
-      return m ? { user: m[1], id: m[2] } : null;
+      const m = path.match(/^\/([^/]+)\/status\/(\d+)(\/)?/);
+      return m ? { user: m[1], id: m[2], plain: !m[3] } : null;
     };
     const page = parse(location.pathname);
-    const links = [...(video.closest("article")?.querySelectorAll('a[href*="/status/"]') || [])]
-      .map((a) => ({ time: !!a.querySelector("time"), path: a.getAttribute("href") }))
-      .filter((l) => /^\/[^/]+\/status\/\d+$/.test(l.path));
-    // On a post's own page that post wins, even if it quotes another. Elsewhere
-    // it's the timestamp in the post's header, which X only sometimes puts in a
-    // <time>; without one it's still the first plain link to a post.
-    const link = links.find((l) => page && parse(l.path).id === page.id) || links.find((l) => l.time) || links[0];
-    return link ? parse(link.path) : page;
+    const article = video.closest("article");
+    const links = [...(article?.querySelectorAll('a[href*="/status/"]') || [])]
+      .map((a) => ({ ...parse(a.getAttribute("href")), time: !!a.querySelector("time") }))
+      .filter((l) => l.id);
+    // On a post's own page that post wins, even if it quotes another. A reply
+    // can link to that post too, so check who wrote this one.
+    const author = [...(article?.querySelectorAll('a[href^="/"]') || [])]
+      .map((a) => a.getAttribute("href").match(/^\/(\w+)$/)?.[1])
+      .find(Boolean);
+    const own = page && links.find((l) => l.id === page.id);
+    if (own && (page.user === "i" || author?.toLowerCase() === page.user.toLowerCase())) return own;
+    // Elsewhere it's the timestamp in the post's header, which X only sometimes
+    // puts in a <time>; without one it's still the first plain link to a post.
+    const plain = links.filter((l) => l.plain);
+    return plain.find((l) => l.time) || plain[0] || page;
   }
 
   function basenameFor(video, mediaId) {
@@ -209,6 +235,19 @@
     return b;
   }
 
+  // React may not have attached the player's data yet, and nothing in the DOM
+  // changes when it does, so look again a few times over about 15 seconds.
+  function retryLater(video) {
+    const { poster } = video;
+    const last = retries.get(video);
+    const tries = last?.poster === poster ? last.tries : 0;
+    if (tries >= 5) return;
+    retries.set(video, { poster, tries: tries + 1 });
+    setTimeout(() => {
+      if (video.isConnected && video.poster === poster) attach(video);
+    }, 500 * 2 ** tries);
+  }
+
   function attach(video) {
     const gif = gifMediaId(video);
     const media = gif ? { gif } : { video: videoMediaId(video) };
@@ -218,6 +257,7 @@
       // Reused for something we can't download, such as a live replay: the
       // buttons left over would save the previous post.
       if (video.poster) old?.remove();
+      if (IMAGE_POSTER_RE.test(video.poster)) retryLater(video);
       return;
     }
     if (old?.isConnected && video.dataset[MARK] === key) return;
