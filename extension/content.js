@@ -8,6 +8,10 @@
   const POSTER_RE = /pbs\.twimg\.com\/tweet_video_thumb\/([\w-]+)\./;
   const VIDEO_POSTER_RE = /pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/(\d+)\//;
 
+  // A video with a custom thumbnail has an ordinary uploaded image as poster.
+  const IMAGE_POSTER_RE = /pbs\.twimg\.com\/media\/([\w-]+)/;
+  const VIDEO_ID_RE = /video\.twimg\.com\/(?:amplify_video|ext_tw_video)\/(\d+)\//;
+
   // X only uses /tweet_video/ for GIFs; real videos stream via blob: URLs
   // with amplify_video / ext_tw_video posters, so they never match here.
   function gifMediaId(video) {
@@ -23,12 +27,26 @@
   // Real videos have no usable URL in the DOM; the media ID in the poster is
   // used to find their MP4s in the player's React props (see videoInfo).
   function videoMediaId(video) {
-    const m = video.poster && video.poster.match(VIDEO_POSTER_RE);
-    return m ? m[1] : null;
+    const m = video.poster?.match(VIDEO_POSTER_RE);
+    if (m) return m[1];
+    // A custom thumbnail doesn't name the video, but the player's data has both.
+    const image = video.poster?.match(IMAGE_POSTER_RE)?.[1];
+    if (!image) return null;
+    const media = findPlayerData(
+      video,
+      (obj) => obj.video_info && String(obj.media_url_https).match(IMAGE_POSTER_RE)?.[1] === image,
+    );
+    if (!media) return null;
+    return variantUrls(media.video_info).map((url) => url.match(VIDEO_ID_RE)?.[1]).find(Boolean) || null;
   }
 
-  // Look for the video_info of the video with this media ID in a props object.
-  function findVideoInfo(props, mediaId) {
+  // Copy the array first: the page's own map() can't call our function.
+  function variantUrls(info) {
+    return Array.isArray(info.variants) ? Array.from(info.variants).map((v) => String(v?.url)) : [];
+  }
+
+  // Look for an object that matches() in a props object.
+  function findInProps(props, matches) {
     const seen = new Set();
     let level = [props];
     for (let depth = 0; depth < 6 && level.length; depth++) {
@@ -37,9 +55,7 @@
         if (seen.has(obj)) continue;
         seen.add(obj);
         try {
-          // Copy the array first: the page's own some() can't call our function.
-          const list = Array.isArray(obj.variants) ? Array.from(obj.variants) : [];
-          if (list.some((v) => String(v?.url).includes(`/${mediaId}/`))) return obj;
+          if (matches(obj)) return obj;
           for (const key of Object.keys(obj)) {
             // Rendered children and React's own links lead all over the page.
             if (key === "children" || key.startsWith("_owner")) continue;
@@ -56,11 +72,11 @@
   }
 
   /**
-   * A video's MP4 variants and length, from the data X's own player was
-   * rendered with. That lives on page objects content scripts normally can't
-   * see, hence wrappedJSObject; only plain strings and numbers are copied out.
+   * Search the data X's own player was rendered with. That lives on page
+   * objects content scripts normally can't see, hence wrappedJSObject; only
+   * copy plain strings and numbers out of what this returns.
    */
-  function videoInfo(video, mediaId) {
+  function findPlayerData(video, matches) {
     for (let el = video; el && el.tagName !== "ARTICLE"; el = el.parentElement) {
       const page = el.wrappedJSObject;
       const key = Object.keys(page).find((k) => k.startsWith("__reactFiber$"));
@@ -68,26 +84,40 @@
       let fiber = page[key];
       for (let i = 0; fiber && i < 40; i++, fiber = fiber.return) {
         const props = fiber.memoizedProps;
-        const info = props && typeof props === "object" && findVideoInfo(props, mediaId);
-        if (!info) continue;
-        return {
-          variants: Array.from(info.variants)
-            .filter((v) => v.content_type === "video/mp4")
-            .map((v) => ({ url: String(v.url), bitrate: Number(v.bitrate) || 0 })),
-          seconds: (Number(info.duration_millis) || 0) / 1000,
-        };
+        const found = props && typeof props === "object" && findInProps(props, matches);
+        if (found) return found;
       }
       break;
     }
     return null;
   }
 
+  // A video's MP4 variants and length.
+  function videoInfo(video, mediaId) {
+    const info = findPlayerData(video, (obj) => variantUrls(obj).some((url) => url.includes(`/${mediaId}/`)));
+    if (!info) return null;
+    return {
+      variants: Array.from(info.variants)
+        .filter((v) => v.content_type === "video/mp4")
+        .map((v) => ({ url: String(v.url), bitrate: Number(v.bitrate) || 0 })),
+      seconds: (Number(info.duration_millis) || 0) / 1000,
+    };
+  }
+
   function tweetInfo(video) {
-    const article = video.closest("article");
-    const link = article?.querySelector('a[href*="/status/"] time')?.closest("a");
-    const path = link?.getAttribute("href") || location.pathname;
-    const m = path.match(/^\/([^/]+)\/status\/(\d+)/);
-    return m ? { user: m[1], id: m[2] } : null;
+    const parse = (path) => {
+      const m = path.match(/^\/([^/]+)\/status\/(\d+)/);
+      return m ? { user: m[1], id: m[2] } : null;
+    };
+    const page = parse(location.pathname);
+    const links = [...(video.closest("article")?.querySelectorAll('a[href*="/status/"]') || [])]
+      .map((a) => ({ time: !!a.querySelector("time"), path: a.getAttribute("href") }))
+      .filter((l) => /^\/[^/]+\/status\/\d+$/.test(l.path));
+    // On a post's own page that post wins, even if it quotes another. Elsewhere
+    // it's the timestamp in the post's header, which X only sometimes puts in a
+    // <time>; without one it's still the first plain link to a post.
+    const link = links.find((l) => page && parse(l.path).id === page.id) || links.find((l) => l.time) || links[0];
+    return link ? parse(link.path) : page;
   }
 
   function basenameFor(video, mediaId) {

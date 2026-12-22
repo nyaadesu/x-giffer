@@ -120,7 +120,8 @@ Notes:
 - Real X *videos* are streamed through MSE (`blob:` URLs), so the `<video>` never shows their
   MP4 URL. The extension reads the media ID from the video's poster and finds the matching MP4
   versions in the data X's player was rendered with (its React props, read through Firefox's
-  `wrappedJSObject`). For a GIF it picks the smallest one that is at least as wide as the quality
+  `wrappedJSObject`). A custom thumbnail has no media ID in its URL, so there the thumbnail
+  itself is matched in that data. For a GIF it picks the smallest one that is at least as wide as the quality
   preset, so less has to be downloaded. Up to 1.4.1 this used X's embed API
   (`cdn.syndication.twimg.com`), which now answers 403 to anything but X's own widget.
 
