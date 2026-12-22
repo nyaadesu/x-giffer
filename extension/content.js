@@ -20,11 +20,66 @@
     return m ? m[1] : null;
   }
 
-  // Real videos have no usable URL in the page; the background looks the
-  // post up and finds the video by the media ID in its poster.
+  // Real videos have no usable URL in the DOM; the media ID in the poster is
+  // used to find their MP4s in the player's React props (see videoInfo).
   function videoMediaId(video) {
     const m = video.poster && video.poster.match(VIDEO_POSTER_RE);
     return m ? m[1] : null;
+  }
+
+  // Look for the video_info of the video with this media ID in a props object.
+  function findVideoInfo(props, mediaId) {
+    const seen = new Set();
+    let level = [props];
+    for (let depth = 0; depth < 6 && level.length; depth++) {
+      const next = [];
+      for (const obj of level) {
+        if (seen.has(obj)) continue;
+        seen.add(obj);
+        try {
+          // Copy the array first: the page's own some() can't call our function.
+          const list = Array.isArray(obj.variants) ? Array.from(obj.variants) : [];
+          if (list.some((v) => String(v?.url).includes(`/${mediaId}/`))) return obj;
+          for (const key of Object.keys(obj)) {
+            // Rendered children and React's own links lead all over the page.
+            if (key === "children" || key.startsWith("_owner")) continue;
+            const value = obj[key];
+            if (value && typeof value === "object" && !value.nodeType) next.push(value);
+          }
+        } catch {
+          // Something we may not read, such as another site's frame.
+        }
+      }
+      level = next;
+    }
+    return null;
+  }
+
+  /**
+   * A video's MP4 variants and length, from the data X's own player was
+   * rendered with. That lives on page objects content scripts normally can't
+   * see, hence wrappedJSObject; only plain strings and numbers are copied out.
+   */
+  function videoInfo(video, mediaId) {
+    for (let el = video; el && el.tagName !== "ARTICLE"; el = el.parentElement) {
+      const page = el.wrappedJSObject;
+      const key = Object.keys(page).find((k) => k.startsWith("__reactFiber$"));
+      if (!key) continue;
+      let fiber = page[key];
+      for (let i = 0; fiber && i < 40; i++, fiber = fiber.return) {
+        const props = fiber.memoizedProps;
+        const info = props && typeof props === "object" && findVideoInfo(props, mediaId);
+        if (!info) continue;
+        return {
+          variants: Array.from(info.variants)
+            .filter((v) => v.content_type === "video/mp4")
+            .map((v) => ({ url: String(v.url), bitrate: Number(v.bitrate) || 0 })),
+          seconds: (Number(info.duration_millis) || 0) / 1000,
+        };
+      }
+      break;
+    }
+    return null;
   }
 
   function tweetInfo(video) {
@@ -63,6 +118,22 @@
       }, text === label ? 0 : 2500);
     };
 
+    let source;
+    if (media.gif) {
+      source = { url: `https://video.twimg.com/tweet_video/${media.gif}.mp4` };
+    } else {
+      try {
+        source = videoInfo(video, media.video);
+      } catch (err) {
+        console.error("[X Giffer]", err);
+      }
+      if (!source) {
+        button.title = "couldn't find this video's MP4 in the page; try reloading it";
+        reset("✗");
+        return;
+      }
+    }
+
     const port = browser.runtime.connect({ name: "xgd-download" });
     port.onMessage.addListener((msg) => {
       if (msg.type === "progress") {
@@ -79,9 +150,6 @@
     port.onDisconnect.addListener(() => {
       if (button.disabled && button.textContent !== "✓" && button.textContent !== "✗") reset("✗");
     });
-    const source = media.gif
-      ? { url: `https://video.twimg.com/tweet_video/${media.gif}.mp4` }
-      : { tweetId: tweetInfo(video)?.id, mediaId: media.video };
     port.postMessage({ ...source, basename: basenameFor(video, media.gif || media.video), format });
   }
 

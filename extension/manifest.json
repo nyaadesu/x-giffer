@@ -16,7 +16,7 @@
   },
   "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
   "permissions": ["downloads", "storage"],
-  "host_permissions": ["https://video.twimg.com/*", "https://cdn.syndication.twimg.com/*"],
+  "host_permissions": ["https://video.twimg.com/*"],
   "background": {
     "scripts": ["background.js"],
     "type": "module"

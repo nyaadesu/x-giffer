@@ -117,12 +117,12 @@ Notes:
   (`VideoDecoder`), reading the H.264 samples straight out of the MP4 (`extension/mp4.js`).
   A `<video>` that seeks to each frame is the fallback where WebCodecs is missing (Firefox for
   Android) or fails. Don't make the `<video>` the main path again without testing on a Mac.
-- Real X *videos* are streamed through MSE (`blob:` URLs), so the page never shows their MP4
-  URL. The extension reads the media ID from the video's poster and looks the post up on X's
-  own embed API (`cdn.syndication.twimg.com`, the endpoint embedded posts use) to find the MP4
-  versions X keeps. For a GIF it picks the smallest one that is at least as wide as the quality
-  preset, so less has to be downloaded. Posts that X won't embed (age-restricted or private)
-  can't be fetched this way.
+- Real X *videos* are streamed through MSE (`blob:` URLs), so the `<video>` never shows their
+  MP4 URL. The extension reads the media ID from the video's poster and finds the matching MP4
+  versions in the data X's player was rendered with (its React props, read through Firefox's
+  `wrappedJSObject`). For a GIF it picks the smallest one that is at least as wide as the quality
+  preset, so less has to be downloaded. Up to 1.4.1 this used X's embed API
+  (`cdn.syndication.twimg.com`), which now answers 403 to anything but X's own widget.
 
 ## License
 
