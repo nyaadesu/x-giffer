@@ -32,12 +32,18 @@
     // A custom thumbnail doesn't name the video, but the player's data has both.
     const image = video.poster?.match(IMAGE_POSTER_RE)?.[1];
     if (!image) return null;
-    const media = findPlayerData(
-      video,
-      (obj) => obj.video_info && String(obj.media_url_https).match(IMAGE_POSTER_RE)?.[1] === image,
-    );
-    if (!media) return null;
-    return variantUrls(media.video_info).map((url) => url.match(VIDEO_ID_RE)?.[1]).find(Boolean) || null;
+    try {
+      const media = findPlayerData(
+        video,
+        (obj) => obj.video_info && String(obj.media_url_https).match(IMAGE_POSTER_RE)?.[1] === image,
+      );
+      if (!media) return null;
+      return variantUrls(media.video_info).map((url) => url.match(VIDEO_ID_RE)?.[1]).find(Boolean) || null;
+    } catch (err) {
+      // Don't let one odd player keep the other videos from getting buttons.
+      console.error("[X Giffer]", err);
+      return null;
+    }
   }
 
   // Copy the array first: the page's own map() can't call our function.
@@ -83,9 +89,12 @@
       if (!key) continue;
       let fiber = page[key];
       for (let i = 0; fiber && i < 40; i++, fiber = fiber.return) {
-        const props = fiber.memoizedProps;
-        const found = props && typeof props === "object" && findInProps(props, matches);
-        if (found) return found;
+        // React keeps two copies of each fiber and swaps them on every update,
+        // so when X reuses a player, either one may have the current video.
+        for (const props of [fiber.memoizedProps, fiber.alternate?.memoizedProps]) {
+          const found = props && typeof props === "object" && findInProps(props, matches);
+          if (found) return found;
+        }
       }
       break;
     }
@@ -204,8 +213,13 @@
     const gif = gifMediaId(video);
     const media = gif ? { gif } : { video: videoMediaId(video) };
     const key = media.gif || media.video;
-    if (!key) return;
     const old = bars.get(video);
+    if (!key) {
+      // Reused for something we can't download, such as a live replay: the
+      // buttons left over would save the previous post.
+      if (video.poster) old?.remove();
+      return;
+    }
     if (old?.isConnected && video.dataset[MARK] === key) return;
     old?.remove();
     video.dataset[MARK] = key;
