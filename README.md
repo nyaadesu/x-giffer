@@ -45,6 +45,12 @@ Get the keys at <https://addons.mozilla.org/developers/addon/api/key/>, then ope
 writes to `web-ext-artifacts/` in Firefox. Alternatively, set `xpinstall.signatures.required` to
 `false` in Developer Edition, Nightly or ESR.
 
+**Publishing a new version:** set `version` in `extension/manifest.json`, write the release notes
+in `store/notes/<version>.txt`, merge to `main`, then push a matching tag (`v1.4.2` for 1.4.2).
+`.github/workflows/release.yml` lints the extension and submits it to Firefox Add-ons with its
+source code. It needs the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. The listing
+itself (description, screenshots) is edited on addons.mozilla.org and left alone.
+
 Using it: hover a GIF or video on X and the **GIF** / **MP4** buttons appear in its top-right
 corner. The GIF button shows conversion progress, and the file lands in your Downloads folder as
 `<user>_<postid>.gif`. For videos, **MP4** saves the best quality X has, and **GIF** works for
