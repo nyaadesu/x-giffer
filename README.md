@@ -45,6 +45,12 @@ Get the keys at <https://addons.mozilla.org/developers/addon/api/key/>, then ope
 writes to `web-ext-artifacts/` in Firefox. Alternatively, set `xpinstall.signatures.required` to
 `false` in Developer Edition, Nightly or ESR.
 
+**Publishing a new version:** set `version` in `extension/manifest.json`, write the release notes
+in `store/notes/<version>.txt`, merge to `main`, then push a matching tag (`v1.4.2` for 1.4.2).
+`.github/workflows/release.yml` lints the extension and submits it to Firefox Add-ons with its
+source code. It needs the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. The listing
+itself (description, screenshots) is edited on addons.mozilla.org and left alone.
+
 Using it: hover a GIF or video on X and the **GIF** / **MP4** buttons appear in its top-right
 corner. The GIF button shows conversion progress, and the file lands in your Downloads folder as
 `<user>_<postid>.gif`. For videos, **MP4** saves the best quality X has, and **GIF** works for
@@ -117,12 +123,13 @@ Notes:
   (`VideoDecoder`), reading the H.264 samples straight out of the MP4 (`extension/mp4.js`).
   A `<video>` that seeks to each frame is the fallback where WebCodecs is missing (Firefox for
   Android) or fails. Don't make the `<video>` the main path again without testing on a Mac.
-- Real X *videos* are streamed through MSE (`blob:` URLs), so the page never shows their MP4
-  URL. The extension reads the media ID from the video's poster and looks the post up on X's
-  own embed API (`cdn.syndication.twimg.com`, the endpoint embedded posts use) to find the MP4
-  versions X keeps. For a GIF it picks the smallest one that is at least as wide as the quality
-  preset, so less has to be downloaded. Posts that X won't embed (age-restricted or private)
-  can't be fetched this way.
+- Real X *videos* are streamed through MSE (`blob:` URLs), so the `<video>` never shows their
+  MP4 URL. The extension reads the media ID from the video's poster and finds the matching MP4
+  versions in the data X's player was rendered with (its React props, read through Firefox's
+  `wrappedJSObject`). A custom thumbnail has no media ID in its URL, so there the thumbnail
+  itself is matched in that data. For a GIF it picks the smallest one that is at least as wide as the quality
+  preset, so less has to be downloaded. Up to 1.4.1 this used X's embed API
+  (`cdn.syndication.twimg.com`), which now answers 403 to anything but X's own widget.
 
 ## License
 

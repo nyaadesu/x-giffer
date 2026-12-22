@@ -1,6 +1,6 @@
-// Real X videos (unlike GIFs) stream through MSE, so the page never exposes an
-// MP4 URL. Both the extension and the PWA look the post up instead and pick
-// one of the progressive MP4 variants X keeps for every video.
+// Real X videos (unlike GIFs) stream through MSE, so the <video> never exposes
+// an MP4 URL. X keeps progressive MP4 variants of every video, though: the
+// extension finds them in the page's data, the PWA looks the post up.
 
 // Longer videos only get the MP4: as a GIF they'd be huge and slow to make.
 export const MAX_GIF_SECONDS = 60;

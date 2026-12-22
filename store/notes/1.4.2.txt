@@ -1,0 +1,5 @@
+Fixed video downloads. X blocked the lookup the extension relied on, so saving any video as MP4 or GIF failed. It now finds the video in the page you're viewing.
+Videos with custom thumbnails get the GIF and MP4 buttons too.
+Files saved from profiles are named after the user and post again.
+Fixed leftover buttons when X reuses a video player for something else.
+One less permission: access to X's embed service (cdn.syndication.twimg.com) is no longer needed.

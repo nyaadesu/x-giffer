@@ -1,0 +1,54 @@
+name: Publish to Firefox Add-ons
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  WEB_EXT: web-ext@10.10.0
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the version
+        run: |
+          version=$(jq -r .version extension/manifest.json)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in extension/manifest.json"
+            exit 1
+          fi
+          if [ ! -s "store/notes/$version.txt" ]; then
+            echo "::error::Write the release notes in store/notes/$version.txt first"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Lint
+        run: npx --yes "$WEB_EXT" lint -s extension
+      # Only this version's details: listing fields in here would overwrite
+      # what was last edited on addons.mozilla.org.
+      - name: Prepare the source code and release notes
+        run: |
+          git archive --format=zip --prefix="x-giffer-$VERSION/" --add-file=store/SOURCE-README.txt \
+            -o "$RUNNER_TEMP/source.zip" HEAD
+          jq -n --rawfile notes "store/notes/$VERSION.txt" \
+            '{version: {license: "MIT", release_notes: {"en-US": $notes}}}' > "$RUNNER_TEMP/metadata.json"
+      # Don't wait for approval: that can take days if Mozilla reviews it by hand.
+      - name: Submit
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          npx --yes "$WEB_EXT" sign -s extension --channel listed --approval-timeout 0 \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET" \
+            --amo-metadata "$RUNNER_TEMP/metadata.json" --upload-source-code "$RUNNER_TEMP/source.zip"
