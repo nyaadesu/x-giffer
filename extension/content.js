@@ -6,13 +6,13 @@
   const owners = new WeakMap();
   // How often a custom thumbnail's video has been looked for (see retryLater).
   const retries = new WeakMap();
-  const SRC_RE = /video\.twimg\.com\/tweet_video\/([\w-]+)\.mp4/;
+  const SRC_RE = /\/tweet_video\/([\w-]+)\.mp4/;
   const POSTER_RE = /pbs\.twimg\.com\/tweet_video_thumb\/([\w-]+)\./;
   const VIDEO_POSTER_RE = /pbs\.twimg\.com\/(?:amplify_video_thumb|ext_tw_video_thumb)\/(\d+)\//;
 
   // A video with a custom thumbnail has an ordinary uploaded image as poster.
   const IMAGE_POSTER_RE = /pbs\.twimg\.com\/media\/([\w-]+)/;
-  const VIDEO_ID_RE = /video\.twimg\.com\/(?:amplify_video|ext_tw_video)\/(\d+)\//;
+  const VIDEO_ID_RE = /\/(?:amplify_video|ext_tw_video)\/(\d+)\//;
 
   // X only uses /tweet_video/ for GIFs; real videos stream via blob: URLs
   // with amplify_video / ext_tw_video posters, so they never match here.

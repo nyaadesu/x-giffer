@@ -53,7 +53,10 @@ async function handle(port, { url, variants, seconds, basename, format }) {
       checkGifLength(seconds);
       settings = videoGifSettings(variants, seconds, settings);
     }
-    url = pickVariant(variants, settings?.maxWidth ?? 0).url;
+    // X sometimes hands out links on another CDN host. The same files are on
+    // video.twimg.com, the only host we have permission for, so use that.
+    const { pathname, search } = new URL(pickVariant(variants, settings?.maxWidth ?? 0).url);
+    url = `https://video.twimg.com${pathname}${search}`;
     if (!VIDEO_URL.test(url)) throw new Error("unexpected video url");
   } else if (!MP4_URL.test(url)) {
     throw new Error("not a twitter GIF url");

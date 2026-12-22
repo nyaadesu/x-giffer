@@ -1,0 +1,1 @@
+Fixed video downloads failing with "unexpected video url". X started handing out video links on a different server, which the extension refused. It now downloads the same file from X's usual server.
